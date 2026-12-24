@@ -28,3 +28,14 @@ jobs:
           ./publish/Setup.ps1 -Destination $dest -NoShortcut
           $p = Start-Process -FilePath "$dest/Drive Space.exe" -ArgumentList '--self-test' -PassThru
           if (!$p.WaitForExit(45000) -or $p.ExitCode -ne 0) { throw 'WPF smoke test failed' }
+          $target = Join-Path $dest 'Drive Space.exe'
+          [IO.File]::AppendAllText($target, 'fixture')
+          $before = (Get-FileHash $target).Hash
+          ./publish/Setup.ps1 -Destination $dest -NoShortcut
+          $backup = @(Get-ChildItem -LiteralPath $dest -Filter '*.bak')
+          if ($backup.Count -ne 1 -or (Get-FileHash $backup[0].FullName).Hash -ne $before) {throw 'Backup mismatch'}
+          if ((Get-FileHash $target).Hash -ne (Get-FileHash './publish/Drive Space.exe').Hash) {throw 'Upgrade mismatch'}
+          [IO.File]::WriteAllText($target,'unrelated')
+          $blocked = $false
+          try { ./publish/Setup.ps1 -Destination $dest -NoShortcut } catch { $blocked = $true }
+          if (!$blocked -or [IO.File]::ReadAllText($target) -ne 'unrelated') {throw 'Foreign file was not preserved'}

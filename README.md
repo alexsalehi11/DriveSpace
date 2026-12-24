@@ -6,12 +6,14 @@ A Windows disk usage viewer for finding the files and folders that take up space
 
 ## Windows x64 download
 
-[Download Drive Space 1.1.0](https://github.com/alexsalehi11/DriveSpace/releases/download/v1.1.0/DriveSpace-1.1.0-win-x64.zip) · [Release notes and SHA-256](https://github.com/alexsalehi11/DriveSpace/releases/tag/v1.1.0) · [Windows tests](https://github.com/alexsalehi11/DriveSpace/actions/workflows/checks.yml)
+[Download Drive Space 1.2.0](https://github.com/alexsalehi11/DriveSpace/releases/download/v1.2.0/DriveSpace-1.2.0-win-x64.zip) · [Release notes and SHA-256](https://github.com/alexsalehi11/DriveSpace/releases/tag/v1.2.0) · [Windows tests](https://github.com/alexsalehi11/DriveSpace/actions/workflows/checks.yml)
 
 Extract the ZIP into a folder you control. Choose either option:
 
 - **Portable:** open **Drive Space.exe**. The .NET runtime is bundled.
 - **Per-user install:** run **Setup.cmd** in the release folder as a regular user. It checks the copied executable, installs the executable into your local Programs folder and adds a Start menu shortcut. No startup service or administrator rights are needed.
+
+To upgrade, close Drive Space and run Setup.cmd from the new release. A different Drive Space version is backed up beside the executable as a .bak file. Identical copies stay in place. Unrelated executables and directory links are refused.
 
 The executable is unsigned. Verify the ZIP digest against the release before running. Leave Windows security policies in place. If scripts are restricted, the portable executable works independently of the installer.
 

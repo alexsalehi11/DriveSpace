@@ -14,28 +14,49 @@ namespace DriveSpace
             return SHA256.HashData(stream);
         }
 
+        private static void CheckExisting(string path)
+        {
+            if ((File.GetAttributes(path) & FileAttributes.ReparsePoint) != 0)
+                throw new IOException("The destination is a link.");
+            var info = System.Diagnostics.FileVersionInfo.GetVersionInfo(path);
+            if (info.ProductName != "Drive Space" || info.OriginalFilename != "Drive Space.dll")
+                throw new IOException("Another file uses this name. It was left untouched.");
+        }
+
         internal static int CopyVerified(string source, string folder)
         {
             var dest = Path.Combine(folder, "Drive Space.exe");
             Directory.CreateDirectory(folder);
             if ((File.GetAttributes(folder) & FileAttributes.ReparsePoint) != 0)
                 throw new IOException("Choose a folder that is not a directory link.");
-            byte[] hash = Hash(source);
-            if (!File.Exists(dest))
+            byte[] hash = Hash(source), previous = null;
+            if (File.Exists(dest))
             {
-                string tmp = Path.Combine(folder, Path.GetRandomFileName());
-                File.Copy(source, tmp, false);
-                try
-                {
-                    if (!CryptographicOperations.FixedTimeEquals(hash, Hash(tmp)))
-                        throw new IOException("Copy verification failed.");
-                    File.Move(tmp, dest, false);
-                }
-                finally { File.Delete(tmp); }
+                CheckExisting(dest);
+                previous = Hash(dest);
+                if (CryptographicOperations.FixedTimeEquals(previous, hash)) return 0;
             }
-            if ((File.GetAttributes(dest) & FileAttributes.ReparsePoint) != 0 ||
-                !CryptographicOperations.FixedTimeEquals(hash, Hash(dest)))
-                throw new IOException("A different installation exists. Move it first or run the portable version.");
+            string tmp = Path.Combine(folder, Path.GetRandomFileName());
+            string backup = dest + "." + Guid.NewGuid().ToString("N") + ".bak";
+            File.Copy(source, tmp, false);
+            try
+            {
+                if (!CryptographicOperations.FixedTimeEquals(hash, Hash(tmp)))
+                    throw new IOException("Copy verification failed.");
+                if (previous == null) File.Move(tmp, dest, false);
+                else
+                {
+                    CheckExisting(dest);
+                    if (!CryptographicOperations.FixedTimeEquals(previous, Hash(dest)))
+                        throw new IOException("The installed file changed. Retry the update.");
+                    File.Replace(tmp, dest, backup);
+                    if (!CryptographicOperations.FixedTimeEquals(previous, Hash(backup)))
+                        throw new IOException("Check the backup at " + backup);
+                }
+                if (!CryptographicOperations.FixedTimeEquals(hash, Hash(dest)))
+                    throw new IOException("Installation verification failed. Check the installation folder.");
+            }
+            finally { File.Delete(tmp); }
             return 0;
         }
 
@@ -48,7 +69,7 @@ namespace DriveSpace
                 string target = Path.Combine(dir, "Drive Space.exe");
                 string shortcut = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Programs),
                     "Drive Space.lnk");
-                if (MessageBox.Show($"Install Drive Space for your account?\n\n{target}\n\nAdd a Start menu shortcut. No startup service.",
+                if (MessageBox.Show($"Install or update Drive Space for your account?\n\n{target}\n\nKeep a backup of the previous version and add a Start menu shortcut.",
                     "Drive Space setup", MessageBoxButton.OKCancel, MessageBoxImage.Information) != MessageBoxResult.OK)
                     return 1;
                 CopyVerified(Environment.ProcessPath, dir);

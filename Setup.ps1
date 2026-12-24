@@ -18,11 +18,11 @@ if(Test-Path -LiteralPath $payload -PathType Leaf){
         Write-Host 'No .NET 10 SDK. Downloading the standalone Windows x64 release instead.'
         $archive=Join-Path ([IO.Path]::GetTempPath()) ('DriveSpace-'+[guid]::NewGuid().ToString('N')+'.zip')
         $ProgressPreference='SilentlyContinue'
-        $release=Invoke-RestMethod 'https://api.github.com/repos/alexsalehi11/DriveSpace/releases/tags/v1.1.0'
-        $file=@($release.assets | Where-Object name -eq 'DriveSpace-1.1.0-win-x64.zip')
+        $release=Invoke-RestMethod 'https://api.github.com/repos/alexsalehi11/DriveSpace/releases/tags/v1.2.0'
+        $file=@($release.assets | Where-Object name -eq 'DriveSpace-1.2.0-win-x64.zip')
         if($file.Count -ne 1 -or $file[0].digest -notmatch '^sha256:[0-9a-f]{64}$'){throw 'Unable to verify release metadata.'}
         try {
-            Invoke-WebRequest -UseBasicParsing -Uri 'https://github.com/alexsalehi11/DriveSpace/releases/download/v1.1.0/DriveSpace-1.1.0-win-x64.zip' -OutFile $archive
+            Invoke-WebRequest -UseBasicParsing -Uri 'https://github.com/alexsalehi11/DriveSpace/releases/download/v1.2.0/DriveSpace-1.2.0-win-x64.zip' -OutFile $archive
             if('sha256:'+(Get-FileHash -LiteralPath $archive).Hash -ne $file[0].digest){throw 'Release download failed verification.'}
             Add-Type -AssemblyName System.IO.Compression.FileSystem
             $zip=[IO.Compression.ZipFile]::OpenRead($archive)
@@ -41,10 +41,28 @@ try{
     if([IO.File]::GetAttributes($folder) -band [IO.FileAttributes]::ReparsePoint){throw 'Unexpected destination link.'}
     $target=Join-Path $folder 'Drive Space.exe'
     $digest=(Get-FileHash -LiteralPath $payload).Hash
-    if([IO.File]::Exists($target) -and (Get-FileHash -LiteralPath $target).Hash -ne $digest){
-        throw 'Another version exists. Close it and choose another destination or move the previous executable first.'
+    $previous=$null
+    if([IO.File]::Exists($target)){
+        if([IO.File]::GetAttributes($target) -band [IO.FileAttributes]::ReparsePoint){throw 'Unexpected destination link.'}
+        $info=[Diagnostics.FileVersionInfo]::GetVersionInfo($target)
+        if($info.ProductName -cne 'Drive Space' -or $info.OriginalFilename -cne 'Drive Space.dll'){throw 'Unrelated executable preserved.'}
+        $previous=(Get-FileHash -LiteralPath $target).Hash
     }
-    if(![IO.File]::Exists($target)){[IO.File]::Copy($payload,$target,$false)}
+    if($previous -ne $digest){
+        $tmp=Join-Path $folder ([IO.Path]::GetRandomFileName())
+        [IO.File]::Copy($payload,$tmp,$false)
+        try{
+            if((Get-FileHash -LiteralPath $tmp).Hash -ne $digest){throw 'Staged copy differs.'}
+            if($previous){
+                $backup=$target+'.'+[guid]::NewGuid().ToString('N')+'.bak'
+                if(([IO.File]::GetAttributes($target) -band [IO.FileAttributes]::ReparsePoint) -or
+                   (Get-FileHash -LiteralPath $target).Hash -ne $previous){throw 'Destination changed.'}
+                [IO.File]::Replace($tmp,$target,$backup)
+                if((Get-FileHash -LiteralPath $backup).Hash -ne $previous){throw 'Check previous version backup.'}
+                Write-Host "Previous version saved to $backup"
+            }else{[IO.File]::Move($tmp,$target)}
+        }finally{if([IO.File]::Exists($tmp)){[IO.File]::Delete($tmp)}}
+    }
     if((Get-FileHash -LiteralPath $target).Hash -ne $digest){throw 'Installation failed verification.'}
     if(!$NoShortcut){
         $menu=[Environment]::GetFolderPath('Programs')
