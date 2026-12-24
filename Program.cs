@@ -27,6 +27,16 @@ namespace DriveSpace
         [STAThread]
         public static void Main(string[] args)
         {
+            if (args.Length == 1 && args[0] == "--install")
+            {
+                if (File.Exists(Path.Combine(AppContext.BaseDirectory, "Drive Space.runtimeconfig.json")))
+                {
+                    MessageBox.Show("Use the self-contained release or run Setup.ps1 from source.", "Drive Space");
+                    Environment.ExitCode = 1;
+                }
+                else Environment.ExitCode = Install.Run();
+                return;
+            }
             var app = new Application();
             using var stream = Assembly.GetExecutingAssembly().GetManifestResourceStream("DriveSpace.Window.xaml");
             var window = (Window)XamlReader.Load(stream);
@@ -36,7 +46,14 @@ namespace DriveSpace
                 DwmSetWindowAttribute(new WindowInteropHelper(window).Handle, UseImmersiveDarkMode, ref enabled, sizeof(int));
             };
             var controller = new WindowController(window);
-            string initial = args.Length == 1 && Directory.Exists(args[0]) ?
+            if (args.Length == 1 && args[0] == "--self-test")
+            {
+                // Check XAML and control bindings without opening a window or scanning the user profile.
+                window.Close();
+                app.Shutdown();
+                return;
+            }
+            string initial = args.Length == 1 ?
                 args[0] : Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
             window.Loaded += async (_, _) => await controller.ScanAsync(initial);
             app.Run(window);

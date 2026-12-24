@@ -19,3 +19,12 @@ jobs:
       - run: dotnet build DriveSpace.csproj -c Release
       - shell: pwsh
         run: ./Test-Storage.ps1
+      - name: Verify standalone build and isolated installation
+        shell: pwsh
+        run: |
+          ./Publish.ps1
+          $dest = Join-Path $env:RUNNER_TEMP 'Smoke Test'
+          ./publish/Setup.ps1 -Destination $dest -NoShortcut
+          ./publish/Setup.ps1 -Destination $dest -NoShortcut
+          $p = Start-Process -FilePath "$dest/Drive Space.exe" -ArgumentList '--self-test' -PassThru
+          if (!$p.WaitForExit(45000) -or $p.ExitCode -ne 0) { throw 'WPF smoke test failed' }

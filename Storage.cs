@@ -21,7 +21,21 @@ namespace DriveSpace
         public long Size { get; internal set; }
         public long? Allocated { get; internal set; }
         public int FileCount { get; internal set; }
-        public string Path => Parent == null || Parent.Archive != null ? Name : System.IO.Path.Combine(Parent.Path, Name);
+        public string Path
+        {
+            get
+            {
+                if (Parent == null || Parent.Archive != null) return Name;
+                var nodes = new Stack<string>();
+                Item node = this;
+                while (node.Parent != null && node.Parent.Archive == null)
+                {
+                    nodes.Push(node.Name);
+                    node = node.Parent;
+                }
+                return System.IO.Path.Join(node.Name, string.Join(System.IO.Path.DirectorySeparatorChar, nodes));
+            }
+        }
         public string Archive { get; internal set; }
         public bool IsArchive => !IsDirectory && GetArchiveType(Name) != null;
         public string Type => IsDirectory ? "Folder" : IsArchive ? GetArchiveType(Name) : "File";
@@ -90,7 +104,9 @@ namespace DriveSpace
                     Math.Max(1L, (long)sectors * bytes) : 1L;
                 var item = new Item(path, true);
                 // Windows may disguise online-only files as ordinary files by default.
-                sbyte previousMode = RtlSetThreadPlaceholderCompatibilityMode(ExposePlaceholders);
+                sbyte previousMode = -1;
+                try { previousMode = RtlSetThreadPlaceholderCompatibilityMode(ExposePlaceholders); }
+                catch (EntryPointNotFoundException) { /* Older hosts still support ordinary directories. */ }
                 try
                 {
                     ScanFolder(new DirectoryInfo(path), item, token, true);
@@ -149,12 +165,20 @@ namespace DriveSpace
             }
         }
 
+        public static string ExtendedPath(string path)
+        {
+            if (path.StartsWith(@"\\?\", StringComparison.Ordinal) ||
+                path.StartsWith(@"\\.\", StringComparison.Ordinal)) return path;
+            return path.StartsWith(@"\\", StringComparison.Ordinal)
+                ? @"\\?\UNC\" + path.Substring(2) : @"\\?\" + path;
+        }
+
         private long GetAllocation(string path, long length, FileAttributes flags)
         {
             const FileAttributes special = FileAttributes.Compressed | FileAttributes.SparseFile | FileAttributes.Offline | FileAttributes.ReparsePoint;
             if ((flags & special) != 0)
             {
-                string extended = path.StartsWith(@"\\") ? @"\\?\UNC\" + path.Substring(2) : @"\\?\" + path;
+                string extended = ExtendedPath(path);
                 uint low = GetCompressedFileSize(extended, out uint high);
                 if (low == uint.MaxValue && Marshal.GetLastWin32Error() != 0)
                 {
@@ -202,14 +226,13 @@ namespace DriveSpace
 
         private static IEnumerable<Item> Files(Item folder)
         {
-            foreach (var item in folder.Children)
+            var pending = new Stack<Item>();
+            pending.Push(folder);
+            while (pending.Count > 0)
             {
-                if (item.IsDirectory)
-                {
-                    foreach (var child in Files(item))
-                        yield return child;
-                }
-                else yield return item;
+                foreach (var item in pending.Pop().Children)
+                    if (item.IsDirectory) pending.Push(item);
+                    else yield return item;
             }
         }
 
@@ -264,6 +287,7 @@ namespace DriveSpace
 
         private static Item Read(string path, CancellationToken token)
         {
+            token.ThrowIfCancellationRequested();
             bool zip = Path.GetExtension(path).Equals(".zip", StringComparison.OrdinalIgnoreCase);
             var root = new Item(Path.GetFileName(path), true)
             {
@@ -283,7 +307,10 @@ namespace DriveSpace
             }
             else
             {
-                var start = new ProcessStartInfo(Path.Combine(Environment.SystemDirectory, "tar.exe"))
+                string tar = Path.Combine(Environment.SystemDirectory, "tar.exe");
+                if (!File.Exists(tar))
+                    throw new IOException("Windows tar.exe is unavailable. ZIP browsing still works.");
+                var start = new ProcessStartInfo(tar)
                 {
                     UseShellExecute = false, CreateNoWindow = true,
                     RedirectStandardOutput = true, RedirectStandardError = true
@@ -324,6 +351,7 @@ namespace DriveSpace
             var names = path.Split(new[] { '/', '\\' }, StringSplitOptions.RemoveEmptyEntries)
                 .Where(name => name != ".").ToArray();
             if (names.Length == 0) return;
+            if (names.Length > 512) throw new InvalidDataException("Archive folders exceed 512 levels.");
             Item folder = root;
             int directoryCount = isDirectory ? names.Length : names.Length - 1;
             for (int index = 0; index < directoryCount; index++)
@@ -342,7 +370,7 @@ namespace DriveSpace
             folder.Children.Add(file);
             for (Item ancestor = folder; ancestor != null; ancestor = ancestor.Parent)
             {
-                ancestor.Size += size;
+                ancestor.Size = checked(ancestor.Size + size);
                 if (ancestor.Allocated.HasValue) ancestor.Allocated += packed ?? 0;
                 ancestor.FileCount++;
             }

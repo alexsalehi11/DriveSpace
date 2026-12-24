@@ -19,7 +19,24 @@ try {
     $tree = [DriveSpace.Scan]::new($root,$cancel).Work.GetAwaiter().GetResult()
     $items = [DriveSpace.View]::Largest($tree,$true,'',10,[ref]$count,$true)
     if ($count -ne 1 -or $items[0].Name -ne 'demo.zip') { throw 'Incorrect archive filter' }
-    'PASS: recursive totals, search, ZIP sizes and archive filter'
+    foreach ($pair in @(@('C:\example','\\?\C:\example'),@('\\demo\share\x','\\?\UNC\demo\share\x'),@('\\?\C:\example','\\?\C:\example'),@('\\?\UNC\demo\share','\\?\UNC\demo\share'))) {
+        if ([DriveSpace.Scan]::ExtendedPath($pair[0]) -cne $pair[1]) { throw 'Path prefix changed' }
+    }
+    $more = Join-Path $root 'nested.zip'
+    $archive = [IO.Compression.ZipFile]::Open($more,'Create')
+    try {
+        $null=$archive.CreateEntry('One/Two/Three/dados de março.txt')
+        $null=$archive.CreateEntry('One/Two/empty/')
+    } finally { $archive.Dispose() }
+    $deep=[DriveSpace.Archives]::ReadAsync($more,$cancel).GetAwaiter().GetResult()
+    $hits=[DriveSpace.View]::Largest($deep,$true,'março',1,[ref]$count)
+    if($count -ne 1 -or $hits[0].Path -cne 'One\Two\Three\dados de março.txt'){ throw 'Nested ZIP path' }
+    $stop=[Threading.CancellationTokenSource]::new()
+    $stop.Cancel()
+    $cancelled=[DriveSpace.Archives]::ReadAsync($more,$stop.Token)
+    if(!$cancelled.IsCanceled){throw 'Expected a cancelled task'}
+    $stop.Dispose()
+    'PASS: totals, search, filters, packed size, nested ZIP, Unicode, UNC, extended paths and cancellation'
 } finally {
     if ([IO.Path]::GetFileName($root) -like 'DriveSpace-Test-*' -and
         [IO.Path]::GetDirectoryName($root) -eq [IO.Path]::TrimEndingDirectorySeparator([IO.Path]::GetTempPath())) {
